@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Voxel Shader Survival</title>
+<style>
+*{margin:0;padding:0;box-sizing:border-box;-webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none}
+html,body{width:100%;height:100%;overflow:hidden;background:#000;font-family:system-ui,sans-serif;color:#fff;touch-action:none}
+canvas#game{display:block;width:100%;height:100%}
+.ui{position:fixed;z-index:2}
+#look{inset:0;z-index:1}
+#stats{left:calc(10px + env(safe-area-inset-left));top:8px;width:min(230px,34vw);pointer-events:none}
+.bar{position:relative;height:18px;background:#0008;border:2px solid #fff6;border-radius:9px;margin-bottom:5px;overflow:hidden}
+.bar i{position:absolute;inset:0;right:auto;transition:width .2s}
+.bar b{position:relative;display:block;font-size:11px;line-height:14px;text-align:center;text-shadow:0 1px 2px #000}
+#hp i{background:#e23b3b}#food i{background:#d98a27}
+#info{right:calc(10px + env(safe-area-inset-right));top:8px;font-size:12px;text-align:right;text-shadow:0 1px 3px #000}
+#info button{margin-top:4px;padding:5px 10px;border-radius:14px;border:1px solid #fff8;background:#0006;color:#fff;font-size:12px;pointer-events:auto}
+#cross{left:50%;top:50%;width:20px;height:20px;margin:-10px 0 0 -10px;pointer-events:none;mix-blend-mode:difference}
+#cross:before,#cross:after{content:"";position:absolute;background:#fff}
+#cross:before{left:9px;top:2px;width:2px;height:16px}
+#cross:after{top:9px;left:2px;height:2px;width:16px}
+#prog{left:50%;top:calc(50% + 18px);width:60px;height:6px;margin-left:-30px;background:#0008;border-radius:3px;display:none;pointer-events:none}
+#prog i{display:block;height:100%;width:0;background:#fff;border-radius:3px}
+#hotbar{left:50%;bottom:calc(6px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;gap:4px}
+.slot{width:min(48px,8vw);aspect-ratio:1;border:3px solid #fff5;border-radius:8px;background:#0007;position:relative}
+.slot.on{border-color:#ffe36b;background:#0009}
+.slot canvas{position:absolute;inset:12%;width:76%;height:76%;image-rendering:pixelated}
+.slot span{position:absolute;right:2px;bottom:0;font-size:11px;font-weight:700;text-shadow:0 1px 2px #000}
+.btn{position:fixed;z-index:2;width:68px;height:68px;border-radius:50%;border:2px solid #fffa;background:#0006;color:#fff;font-weight:700;font-size:13px;touch-action:none}
+.btn.on{background:#fff5;transform:scale(.93)}
+#bJump{right:calc(16px + env(safe-area-inset-right));bottom:20px;width:80px;height:80px}
+#bBreak{right:calc(108px + env(safe-area-inset-right));bottom:34px}
+#bPlace{right:calc(22px + env(safe-area-inset-right));bottom:112px}
+#bEat{right:calc(102px + env(safe-area-inset-right));bottom:112px;width:56px;height:56px}
+#joy{width:120px;height:120px;left:calc(30px + env(safe-area-inset-left));bottom:30px;border-radius:50%;border:2px solid #fff7;background:#0003;pointer-events:none}
+#knob{position:absolute;left:35px;top:35px;width:46px;height:46px;border-radius:50%;background:#fffa}
+#water{inset:0;background:#0a4a8a88;display:none;pointer-events:none}
+#hurt{inset:0;background:radial-gradient(transparent 40%,#c00c);opacity:0;pointer-events:none}
+#toast{left:50%;top:22%;transform:translateX(-50%);font-size:15px;text-shadow:0 1px 4px #000;pointer-events:none;transition:opacity .4s;opacity:0;white-space:nowrap}
+.screen{position:fixed;inset:0;z-index:5;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:#000a;text-align:center;padding:16px}
+.screen h1{font-size:clamp(20px,6vh,34px)}
+.screen p{font-size:clamp(12px,3.4vh,15px);max-width:520px;line-height:1.5}
+.screen button{padding:12px 34px;font-size:18px;font-weight:700;border:0;border-radius:30px;background:#5cbf4a;color:#fff}
+#dead,#rotate{display:none}
+#rotate{z-index:9;background:#111}
+@media (orientation:portrait) and (pointer:coarse){#rotate{display:flex}}
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+<div id="look" class="ui"></div>
+<div id="water" class="ui"></div>
+<div id="hurt" class="ui"></div>
+<div id="stats" class="ui">
+  <div id="hp" class="bar"><i></i><b></b></div>
+  <div id="food" class="bar"><i></i><b></b></div>
+</div>
+<div id="info" class="ui"><div id="clock"></div><div id="fps"></div><button id="skip">⏩ Tua giờ</button></div>
+<div id="cross" class="ui"></div>
+<div id="prog" class="ui"><i></i></div>
+<div id="toast" class="ui"></div>
+<div id="joy" class="ui"><div id="knob"></div></div>
+<div id="hotbar" class="ui"></div>
+<button class="btn" id="bJump">NHẢY</button>
+<button class="btn" id="bBreak">ĐẬP</button>
+<button class="btn" id="bPlace">ĐẶT</button>
+<button class="btn" id="bEat">🍎 <span id="apples"></span></button>
+<div id="start" class="screen">
+  <h1>⛏️ Voxel Shader Survival</h1>
+  <p>Trái: joystick di chuyển · Phải: vuốt để xoay camera<br>Giữ <b>ĐẬP</b> để phá khối hoặc đánh quái · Đập lá cây để kiếm táo<br>Đêm xuống quái vật sẽ xuất hiện!<br><small>Máy tính: WASD, chuột, Space, E (ăn), 1–5</small></p>
+  <button id="play">Bắt đầu</button>
+</div>
+<div id="dead" class="screen"><h1>💀 Bạn đã gục ngã</h1><p id="why"></p><button id="respawn">Hồi sinh</button></div>
+<div id="rotate" class="screen"><h1>🔄</h1><p>Hãy xoay ngang điện thoại để chơi</p></div>
+
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"}}</script>
+<script type="module">
+import * as THREE from 'three';
+
+const $ = id => document.getElementById(id);
+const touch = matchMedia('(pointer:coarse)').matches;
+
+/* ========== Renderer ========== */
+const renderer = new THREE.WebGLRenderer({canvas:$('game'), antialias:false, powerPreference:'high-performance'});
+let pixelRatio = Math.min(devicePixelRatio || 1, 1.5);
+renderer.setPixelRatio(pixelRatio);
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.0;
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.autoUpdate = false;
+const scene = new THREE.Scene();
+scene.fog = new THREE.FogExp2(0x88aacc, 0.017);
+const camera = new THREE.PerspectiveCamera(72, 1, 0.08, 400);
+camera.rotation.order = 'YXZ';
+function resize(){ renderer.setSize(innerWidth, innerHeight, false); camera.aspect = innerWidth/innerHeight; camera.updateProjectionMatrix(); }
+addEventListener('resize', resize); resize();
+
+/* ========== Thế giới ========== */
+const W = 96, H = 48, D = 96, CS = 16, SEA = 12;
+const AIR=0, GRASS=1, DIRT=2, STONE=3, SAND=4, WATER=5, WOOD=6, LEAVES=7, BEDROCK=8;
+const world = new Uint8Array(W*H*D);
+const inside = (x,y,z) => x>=0&&y>=0&&z>=0&&x<W&&y<H&&z<D;
+const get = (x,y,z) => inside(x,y,z) ? world[x+W*(z+D*y)] : AIR;
+const set = (x,y,z,v) => { if(inside(x,y,z)) world[x+W*(z+D*y)] = v; };
+const isSolid = id => id!==AIR && id!==WATER;
+
+const SEED = Math.random()*1e4;
+const hash = (x,z) => { const s = Math.sin(x*127.1 + z*311.7 + SEED)*43758.5453; return s - Math.floor(s); };
+const smooth = t => t*t*(3-2*t);
+function vnoise(x,z){
+  const ix=Math.floor(x), iz=Math.floor(z), fx=smooth(x-ix), fz=smooth(z-iz);
+  const a=hash(ix,iz), b=hash(ix+1,iz), c=hash(ix,iz+1), d=hash(ix+1,iz+1);
+  return a+(b-a)*fx+(c-a)*fz+(a-b-c+d)*fx*fz;
+}
+const fbm2 = (x,z) => vnoise(x,z)*0.57 + vnoise(x*2.03,z*2.03)*0.29 + vnoise(x*4.1,z*4.1)*0.14;
+
+function generate(){
+  for(let x=0;x<W;x++) for(let z=0;z<D;z++){
+    let h = 9 + fbm2(x/34, z/34)*11;
+    h += Math.pow(Math.max(0, fbm2(x/26+40, z/26+40)-0.45)*2, 2)*26;   // núi
+    h -= Math.max(0, fbm2(x/20+90, z/20+90)-0.6)*30;                    // hồ
+    const edge = Math.min(x, z, W-1-x, D-1-z);
+    if(edge<12) h = h*smooth(edge/12) + 6*(1-smooth(edge/12));          // bờ đảo
+    h = Math.max(3, Math.min(H-10, Math.floor(h)));
+    for(let y=0;y<=Math.max(h,SEA);y++){
+      let id = AIR;
+      if(y===0) id=BEDROCK;
+      else if(y<=h){
+        if(h>=27) id=STONE;
+        else if(y===h) id = h<=SEA+1 ? SAND : GRASS;
+        else if(y>h-4) id = h<=SEA+1 ? SAND : DIRT;
+        else id=STONE;
+      } else if(y<=SEA) id=WATER;
+      set(x,y,z,id);
+    }
+  }
+  // Cây: mỗi ô 6x6 tối đa một cây
+  for(let gx=1;gx<W/6-1;gx++) for(let gz=1;gz<D/6-1;gz++){
+    if(hash(gx*3.7,gz*9.1)>0.5) continue;
+    const x = gx*6 + Math.floor(hash(gx,gz+5)*4), z = gz*6 + Math.floor(hash(gx+5,gz)*4);
+    let y = H-1; while(y>0 && get(x,y,z)===AIR) y--;
+    if(get(x,y,z)!==GRASS || y>H-10) continue;
+    const th = 4 + Math.floor(hash(x,z)*2);
+    for(let dy=th-2;dy<=th+1;dy++){
+      const r = dy<th ? 2 : 1;
+      for(let dx=-r;dx<=r;dx++) for(let dz=-r;dz<=r;dz++){
+        if(Math.abs(dx)===r && Math.abs(dz)===r && (dy===th+1 || hash(x+dx*7+dy,z+dz*13)<0.5)) continue;
+        if(get(x+dx,y+dy,z+dz)===AIR) set(x+dx,y+dy,z+dz,LEAVES);
+      }
+    }
+    for(let i=1;i<=th;i++) set(x,y+i,z,WOOD);
+  }
+}
+
+/* ========== Texture atlas vẽ bằng canvas ========== */
+const TILES = 10;
+const atlas = document.createElement('canvas'); atlas.width = 16*TILES; atlas.height = 16;
+const actx = atlas.getContext('2d');
+function paint(tile, fn){
+  for(let x=0;x<16;x++) for(let y=0;y<16;y++){
+    const c = fn(x,y,Math.random()); if(!c) continue;
+    const k = 0.86 + Math.random()*0.26;
+    actx.fillStyle = `rgb(${c[0]*k|0},${c[1]*k|0},${c[2]*k|0})`;
+    actx.fillRect(tile*16+x, y, 1, 1);
+  }
+}
+const G=[94,160,54], Dt=[134,96,64];
+paint(0, ()=>G);
+paint(1, (x,y)=> y < 3 + ((x*7)%3) ? G : Dt);
+paint(2, (x,y,r)=> r<0.08 ? [104,76,52] : Dt);
+paint(3, (x,y,r)=> r<0.12 ? [100,100,104] : [132,132,136]);
+paint(4, ()=>[218,201,142]);
+paint(5, x=> x%4===0 ? [78,56,32] : [112,82,48]);
+paint(6, (x,y)=> { const r=Math.max(Math.abs(x-7.5),Math.abs(y-7.5)); return r>6.5?[92,66,38] : (r|0)%2?[150,116,70]:[178,142,90]; });
+paint(7, (x,y,r)=> r<0.22 ? [46,100,34] : r>0.9 ? [128,192,74] : [76,146,48]);
+const blades = [1,3,4,6,8,9,11,13,14];
+paint(8, (x,y)=> blades.includes(x) && y > 3 + ((x*5)%8) ? [108,176,58] : null);
+paint(9, (x,y,r)=> r<0.5 ? [46,46,50] : [86,86,90]);
+const tex = new THREE.CanvasTexture(atlas);
+tex.colorSpace = THREE.SRGBColorSpace;
+tex.magFilter = THREE.NearestFilter;
+tex.minFilter = THREE.LinearMipmapLinearFilter;
+// [trên, bên, dưới]
+const TILE = {[GRASS]:[0,1,2],[DIRT]:[2,2,2],[STONE]:[3,3,3],[SAND]:[4,4,4],[WOOD]:[6,5,6],[LEAVES]:[7,7,7],[BEDROCK]:[9,9,9]};
+const uvU = (tile,u) => (tile + 0.02 + u*0.96)/TILES;
+
+/* ========== Vật liệu ========== */
+const uTime = {value:0};
+function addSway(mat){
+  mat.onBeforeCompile = s => {
+    s.uniforms.uTime = uTime;
+    s.vertexShader = 'uniform float uTime;\nattribute float sway;\n' + s.vertexShader.replace('#include <begin_vertex>',
+      `#include <begin_vertex>
+       float ph = uTime*1.7 + position.x*0.7 + position.z*0.55 + position.y*0.3;
+       transformed.x += sin(ph)*0.07*sway + sin(ph*2.3)*0.02*sway;
+       transformed.z += cos(ph*0.8)*0.05*sway;`);
+  };
+  mat.customProgramCacheKey = () => 'sway';
+  return mat;
+}
+const solidMat = new THREE.MeshLambertMaterial({map:tex, vertexColors:true});
+const leafMat = addSway(new THREE.MeshLambertMaterial({map:tex, vertexColors:true, alphaTest:0.5}));
+const leafDepth = addSway(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking, map:tex, alphaTest:0.5, side:THREE.DoubleSide}));
+
+/* Uniform dùng chung cho trời và nước */
+const U = {
+  uTime, uSun:{value:new THREE.Vector3(0,1,0)},
+  uZenith:{value:new THREE.Color()}, uHorizon:{value:new THREE.Color()}, uSunCol:{value:new THREE.Color()},
+  uCloudLit:{value:new THREE.Color()}, uCloudDark:{value:new THREE.Color()},
+  uNight:{value:0}, uDay:{value:1}, uFogDensity:{value:0.017}
+};
+
+/* Ảnh nhiễu 256x256 để FBM chạy nhanh trên GPU di động */
+const noiseData = new Uint8Array(256*256*4);
+for(let i=0;i<noiseData.length;i++) noiseData[i] = Math.random()*256;
+const noiseTex = new THREE.DataTexture(noiseData,256,256,THREE.RGBAFormat);
+noiseTex.wrapS = noiseTex.wrapT = THREE.RepeatWrapping;
+noiseTex.magFilter = noiseTex.minFilter = THREE.LinearFilter;
+noiseTex.needsUpdate = true;
+U.uNoise = {value:noiseTex};
+
+const NOISE_GLSL = `
+uniform sampler2D uNoise;
+float noise(vec2 p){
+  vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f);
+  return texture2D(uNoise,(i+f+0.5)/256.0).r;
+}`;
+
+/* ========== Bầu trời + mây ========== */
+const sky = new THREE.Mesh(new THREE.SphereGeometry(10, 24, 16), new THREE.ShaderMaterial({
+  uniforms:U, side:THREE.BackSide, depthWrite:false,
+  vertexShader:`
+    varying vec3 vDir;
+    void main(){
+      vDir = position;
+      vec4 p = projectionMatrix*modelViewMatrix*vec4(position,1.0);
+      gl_Position = p.xyww;   // luôn ở mặt xa: chỉ tô những pixel không bị khối che
+    }`,
+  fragmentShader:`
+    uniform vec3 uSun,uZenith,uHorizon,uSunCol,uCloudLit,uCloudDark;
+    uniform float uTime,uNight,uDay;
+    varying vec3 vDir;
+    ${NOISE_GLSL}
+    const mat2 ROT = mat2(1.6,1.2,-1.2,1.6);
+    float fbm5(vec2 p){ float v=0.0,a=0.5; for(int i=0;i<5;i++){ v+=a*noise(p); p=ROT*p+7.3; a*=0.5; } return v; }
+    float fbm3(vec2 p){ float v=0.0,a=0.5; for(int i=0;i<3;i++){ v+=a*noise(p); p=ROT*p+7.3; a*=0.5; } return v+0.06; }
+    float hash3(vec3 p){ p=fract(p*0.3183099+0.1); p*=17.0; return fract(p.x*p.y*p.z*(p.x+p.y+p.z)); }
+    void main(){
+      vec3 d = normalize(vDir);
+      float h = max(d.y,0.0);
+      vec3 col = mix(uHorizon, uZenith, pow(h,0.55));
+      float sd = max(dot(d,uSun),0.0);
+      // quầng và đĩa mặt trời
+      col += uSunCol*(pow(sd,6.0)*0.18 + pow(sd,64.0)*0.5)*(1.0-uNight);
+      col += uSunCol*smoothstep(0.9993,0.9997,sd)*14.0*smoothstep(-0.05,0.02,d.y);
+      // mặt trăng
+      float md = dot(d,-uSun);
+      if(md>0.995){
+        float disk = smoothstep(0.99910,0.99935,md);
+        float crater = 0.75 + 0.5*noise(d.xy*260.0+d.z*130.0);
+        col = mix(col, vec3(0.85,0.9,1.0)*crater*1.4, disk*uNight);
+      }
+      col += vec3(0.25,0.32,0.5)*pow(max(md,0.0),120.0)*0.5*uNight;
+      // sao lấp lánh
+      if(uNight>0.01 && d.y>0.0){
+        vec3 sp = d*130.0; vec3 cell = floor(sp);
+        float r = hash3(cell);
+        if(r>0.985){
+          float s = smoothstep(0.38,0.0,length(fract(sp)-0.5));
+          float tw = 0.65+0.35*sin(uTime*(2.0+r*3.0)+r*90.0);
+          col += vec3(s*tw*uNight*1.8*smoothstep(0.02,0.2,d.y));
+        }
+      }
+      // mây FBM
+      if(d.y>0.015){
+        vec2 uv = d.xz/(d.y+0.16)*1.6 + vec2(uTime*0.018, uTime*0.007);
+        float n = fbm5(uv);
+        float dens = smoothstep(0.47,0.74,n);
+        if(dens>0.001){
+          vec3 L = uSun.y>-0.05 ? uSun : -uSun;
+          float toward = fbm3(uv + normalize(L.xz+vec2(0.001))*0.22);
+          float light = clamp(0.62 + (n-toward)*3.2, 0.0, 1.0);
+          vec3 cc = mix(uCloudDark, uCloudLit, light);
+          cc *= 1.0 - smoothstep(0.62,0.9,n)*0.28;             // lõi dày tối hơn
+          float edge = 1.0 - smoothstep(0.0,0.75,dens);
+          float ld = max(dot(d,L),0.0);
+          cc += mix(uSunCol, vec3(0.35,0.45,0.7), uNight)*pow(ld,10.0)*edge*2.2;  // viền bạc
+          col = mix(col, cc, dens*0.95*smoothstep(0.015,0.2,d.y));
+        }
+      }
+      col = mix(uHorizon, col, smoothstep(-0.02,0.09,d.y));
+      col = mix(col, vec3(0.012,0.09,0.15)*(0.12+uDay), smoothstep(0.01,0.14,-d.y));  // đáy biển sâu
+      gl_FragColor = vec4(col,1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`
+}));
+sky.frustumCulled = false; sky.renderOrder = 1000; scene.add(sky);
+
+/* ========== Nước ========== */
+const waterMat = new THREE.ShaderMaterial({
+  uniforms:U, transparent:true, depthWrite:false, side:THREE.DoubleSide,
+  vertexShader:`
+    uniform float uTime; attribute float top; varying vec3 vW;
+    void main(){
+      vec4 w = modelMatrix*vec4(position,1.0);
+      w.y += top*(-0.12 + sin(w.x*1.3+uTime*1.6)*0.035 + cos(w.z*1.1+uTime*1.3)*0.035);
+      vW = w.xyz;
+      gl_Position = projectionMatrix*viewMatrix*w;
+    }`,
+  fragmentShader:`
+    uniform vec3 uSun,uZenith,uHorizon,uSunCol;
+    uniform float uTime,uNight,uDay,uFogDensity;
+    varying vec3 vW;
+    ${NOISE_GLSL}
+    float wave(vec2 p){ return noise(p*1.4+vec2(uTime*0.6,uTime*0.35)) + noise(p*3.1-vec2(uTime*0.5,-uTime*0.7))*0.5; }
+    void main(){
+      vec2 p = vW.xz; float e = 0.12, h = wave(p);
+      vec3 N = normalize(vec3((h-wave(p+vec2(e,0.0)))*0.55, 1.0, (h-wave(p+vec2(0.0,e)))*0.55));
+      vec3 V = normalize(cameraPosition - vW);
+      if(V.y<0.0) N.y = -N.y;
+      float fres = 0.03 + 0.97*pow(1.0-max(dot(N,V),0.0),5.0);
+      vec3 R = reflect(-V,N);
+      vec3 refl = mix(uHorizon,uZenith,pow(max(R.y,0.0),0.55));
+      vec3 deep = vec3(0.012,0.10,0.17)*(0.12+uDay);
+      vec3 col = mix(deep, refl, clamp(fres*1.2,0.0,1.0));
+      vec3 L = uSun.y>-0.03 ? uSun : -uSun;
+      vec3 lc = mix(uSunCol, vec3(0.3,0.4,0.6), uNight);
+      col += lc*pow(max(dot(R,L),0.0),220.0)*6.0;
+      float dist = length(cameraPosition - vW);
+      float fog = 1.0 - exp(-uFogDensity*uFogDensity*dist*dist);
+      col = mix(col, uHorizon, fog);
+      gl_FragColor = vec4(col, max(mix(0.62,0.96,fres), fog));
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`
+});
+// Đại dương bao quanh đảo
+{
+  const R = 200;
+  for(const [x0,z0,x1,z1] of [[-R,-R,W+R,0],[-R,D,W+R,D+R],[-R,0,0,D],[W,0,W+R,D]]){
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute([x0,SEA+1,z1, x1,SEA+1,z1, x1,SEA+1,z0, x0,SEA+1,z0],3));
+    g.setAttribute('top', new THREE.Float32BufferAttribute([1,1,1,1],1));
+    g.setIndex([0,1,2,0,2,3]);
+    scene.add(new THREE.Mesh(g, waterMat));
+  }
+}
+
+/* ========== Dựng mesh theo chunk (chỉ vẽ mặt lộ ra) ========== */
+const FACES = [
+  {n:[1,0,0], v:[[1,0,1],[1,0,0],[1,1,0],[1,1,1]], s:0.86},
+  {n:[-1,0,0], v:[[0,0,0],[0,0,1],[0,1,1],[0,1,0]], s:0.86},
+  {n:[0,1,0], v:[[0,1,1],[1,1,1],[1,1,0],[0,1,0]], s:1},
+  {n:[0,-1,0], v:[[0,0,0],[1,0,0],[1,0,1],[0,0,1]], s:0.7},
+  {n:[0,0,1], v:[[0,0,1],[1,0,1],[1,1,1],[0,1,1]], s:0.93},
+  {n:[0,0,-1], v:[[1,0,0],[0,0,0],[0,1,0],[1,1,0]], s:0.93}
+];
+const UVS = [[0,0],[1,0],[1,1],[0,1]];
+const AOV = [0.42,0.62,0.8,1];
+const newBuf = () => ({p:[],n:[],u:[],c:[],s:[],i:[]});
+function quad(b, verts, normal, tile, cols, sways, flip){
+  const at = b.p.length/3;
+  for(let k=0;k<4;k++){
+    b.p.push(...verts[k]); b.n.push(...normal);
+    b.u.push(uvU(tile,UVS[k][0]), 0.02+UVS[k][1]*0.96);
+    b.c.push(cols[k],cols[k],cols[k]); b.s.push(sways[k]);
+  }
+  if(flip) b.i.push(at+1,at+2,at+3, at+1,at+3,at); else b.i.push(at,at+1,at+2, at,at+2,at+3);
+}
+function makeMesh(b, mat, extra){
+  if(!b.i.length) return null;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(b.p,3));
+  g.setAttribute('normal', new THREE.Float32BufferAttribute(b.n,3));
+  g.setAttribute('uv', new THREE.Float32BufferAttribute(b.u,2));
+  g.setAttribute('color', new THREE.Float32BufferAttribute(b.c,3));
+  g.setAttribute(extra, new THREE.Float32BufferAttribute(b.s,1));
+  g.setIndex(b.i); g.computeBoundingSphere();
+  const m = new THREE.Mesh(g, mat);
+  m.matrixAutoUpdate = false;
+  return m;
+}
+const chunks = new Map();
+function buildChunk(cx,cz){
+  if(cx<0||cz<0||cx>=W/CS||cz>=D/CS) return;
+  const key = cx+','+cz;
+  for(const m of chunks.get(key)||[]){ scene.remove(m); m.geometry.dispose(); }
+  const solid=newBuf(), leaf=newBuf(), water=newBuf();
+  const opaque = (x,y,z) => y<0 || (inside(x,y,z) && isSolid(world[x+W*(z+D*y)]));
+  for(let x=cx*CS;x<(cx+1)*CS;x++) for(let z=cz*CS;z<(cz+1)*CS;z++) for(let y=0;y<H;y++){
+    const id = get(x,y,z);
+    if(id===AIR) continue;
+    if(id===WATER){
+      for(let f=0;f<6;f++){
+        const F=FACES[f], nx=x+F.n[0], ny=y+F.n[1], nz=z+F.n[2];
+        if(f===3 || !inside(nx,ny,nz) || get(nx,ny,nz)!==AIR) continue;
+        const surface = get(x,y+1,z)!==WATER;
+        const vs = F.v.map(v=>[x+v[0], y+v[1], z+v[2]]);
+        quad(water, vs, F.n, 0, [1,1,1,1], F.v.map(v=>surface&&v[1]?1:0), false);
+      }
+      continue;
+    }
+    for(let f=0;f<6;f++){
+      const F=FACES[f], n=F.n;
+      if(opaque(x+n[0], y+n[1], z+n[2]) || (!inside(x+n[0],0,z+n[2]))) continue;
+      const axes = [0,1,2].filter(a=>n[a]===0);
+      const ao = F.v.map(v=>{
+        const o1=[x+n[0],y+n[1],z+n[2]], o2=o1.slice();
+        o1[axes[0]] += v[axes[0]]?1:-1; o2[axes[1]] += v[axes[1]]?1:-1;
+        const c = o1.slice(); c[axes[1]] += v[axes[1]]?1:-1;
+        const s1=opaque(...o1)?1:0, s2=opaque(...o2)?1:0;
+        return s1&&s2 ? 0 : 3 - s1 - s2 - (opaque(...c)?1:0);
+      });
+      const verts = F.v.map(v=>[x+v[0], y+v[1], z+v[2]]);
+      const tile = TILE[id][f===2?0:f===3?2:1];
+      quad(id===LEAVES?leaf:solid, verts, n, tile, ao.map(a=>AOV[a]*F.s),
+           id===LEAVES?[1,1,1,1]:[0,0,0,0], ao[0]+ao[2] < ao[1]+ao[3]);
+    }
+    // bụi cỏ đung đưa
+    if(id===GRASS && get(x,y+1,z)===AIR && hash(x*1.9,z*2.7)<0.14){
+      const b=y+1, t=y+1.65;
+      for(const [ax,az,bx,bz] of [[0.15,0.15,0.85,0.85],[0.15,0.85,0.85,0.15],[0.85,0.85,0.15,0.15],[0.85,0.15,0.15,0.85]])
+        quad(leaf, [[x+ax,b,z+az],[x+bx,b,z+bz],[x+bx,t,z+bz],[x+ax,t,z+az]], [0,1,0], 8, [0.8,0.8,1,1], [0,0,1.4,1.4], false);
+    }
+  }
+  const list = [];
+  const s = makeMesh(solid, solidMat, 'sway');
+  if(s){ s.castShadow = s.receiveShadow = true; list.push(s); }
+  const l = makeMesh(leaf, leafMat, 'sway');
+  if(l){ l.castShadow = l.receiveShadow = true; l.customDepthMaterial = leafDepth; list.push(l); }
+  const w = makeMesh(water, waterMat, 'top');
+  if(w) list.push(w);
+  list.forEach(m=>scene.add(m));
+  chunks.set(key, list);
+}
+function editBlock(x,y,z,id){
+  set(x,y,z,id);
+  const cx=Math.floor(x/CS), cz=Math.floor(z/CS), dirty=new Set();
+  for(let dx=-1;dx<=1;dx++) for(let dz=-1;dz<=1;dz++) dirty.add(Math.floor((x+dx)/CS)+','+Math.floor((z+dz)/CS));
+  dirty.forEach(k=>buildChunk(...k.split(',').map(Number)));
+  renderer.shadowMap.needsUpdate = true;
+}
+
+/* ========== Ánh sáng ========== */
+const sunLight = new THREE.DirectionalLight(0xffffff, 2.5);
+sunLight.castShadow = true;
+sunLight.shadow.mapSize.set(1024,1024);
+Object.assign(sunLight.shadow.camera, {left:-28,right:28,top:28,bottom:-28,near:1,far:140});
+sunLight.shadow.bias = -0.0006;
+sunLight.shadow.normalBias = 0.04;
+const hemi = new THREE.HemisphereLight(0xbfdcff, 0x6b5a45, 1.3);
+scene.add(sunLight, sunLight.target, hemi);
+
+/* Bảng màu theo độ cao mặt trời */
+const C = h => new THREE.Color(h);
+const KEYS = [
+  // cao, đỉnh trời, chân trời, mặt trời, mây sáng, mây tối, hemi, cường độ hemi
+  [-0.30, C(0x02040c), C(0x0a1224), C(0x223355), C(0x3a4a68), C(0x10182a), C(0x8ea6e8), 1.7],
+  [-0.08, C(0x10163a), C(0x3b2c55), C(0xff5522), C(0x80608a), C(0x26233f), C(0x9a98d0), 1.4],
+  [ 0.06, C(0x2d4a8c), C(0xf58a55), C(0xff8030), C(0xffa080), C(0x8a4a66), C(0xffc0a0), 1.35],
+  [ 0.22, C(0x2f70c8), C(0xb8d0e8), C(0xffd8a0), C(0xfff0e0), C(0x8fa0bc), C(0xcfe0ff), 1.7],
+  [ 1.00, C(0x1a5fc0), C(0x9cc8ee), C(0xfff2d8), C(0xffffff), C(0x9db2cc), C(0xbfdcff), 1.9]
+];
+const clamp01 = v => Math.max(0, Math.min(1, v));
+/* Bản JS của ACES để màu sương khớp đúng với chân trời */
+function aces(c, out){
+  const k = renderer.toneMappingExposure/0.6, r=c.r*k, g=c.g*k, b=c.b*k;
+  const fit = v => (v*(v+0.0245786)-0.000090537)/(v*(0.983729*v+0.4329510)+0.238081);
+  const x = fit(0.59719*r+0.35458*g+0.04823*b), y = fit(0.07600*r+0.90834*g+0.01566*b), z = fit(0.02840*r+0.13383*g+0.83777*b);
+  return out.setRGB(clamp01(1.60475*x-0.53108*y-0.07367*z), clamp01(-0.10208*x+1.10813*y-0.00605*z), clamp01(-0.00327*x-0.07276*y+1.07602*z));
+}
+let dayTime = 0.07;              // 0 bình minh, 0.25 trưa, 0.5 hoàng hôn, 0.75 nửa đêm
+const DAY_LENGTH = 420;          // giây
+const lightDir = new THREE.Vector3();
+function updateSky(){
+  const a = dayTime*Math.PI*2, sun = U.uSun.value;
+  sun.set(Math.cos(a), Math.sin(a), 0.38).normalize();
+  const s = sun.y;
+  let i = 0; while(i<KEYS.length-2 && s>KEYS[i+1][0]) i++;
+  const A=KEYS[i], B=KEYS[i+1], t=clamp01((s-A[0])/(B[0]-A[0]));
+  U.uZenith.value.lerpColors(A[1],B[1],t);
+  U.uHorizon.value.lerpColors(A[2],B[2],t);
+  U.uSunCol.value.lerpColors(A[3],B[3],t);
+  U.uCloudLit.value.lerpColors(A[4],B[4],t);
+  U.uCloudDark.value.lerpColors(A[5],B[5],t);
+  hemi.color.lerpColors(A[6],B[6],t);
+  hemi.intensity = A[7]+(B[7]-A[7])*t;
+  U.uNight.value = clamp01((-s+0.02)/0.2);
+  U.uDay.value = clamp01((s+0.05)/0.35);
+  aces(U.uHorizon.value, scene.fog.color);
+  if(s>-0.04){
+    lightDir.copy(sun);
+    sunLight.color.copy(U.uSunCol.value);
+    sunLight.intensity = 2.8*clamp01((s+0.04)/0.2);
+  } else {
+    lightDir.copy(sun).negate();
+    sunLight.color.set(0x8fa8ff);
+    sunLight.intensity = 1.1*clamp01((-s-0.04)/0.2);
+  }
+}
+function placeShadow(){
+  const x = Math.round(player.pos.x/2)*2, y = Math.round(player.pos.y/2)*2, z = Math.round(player.pos.z/2)*2;
+  sunLight.target.position.set(x,y,z);
+  sunLight.position.set(x,y,z).addScaledVector(lightDir, 70);
+  renderer.shadowMap.needsUpdate = true;
+}
+
+/* ========== Người chơi & vật lý ========== */
+const player = {pos:new THREE.Vector3(), vel:new THREE.Vector3(), yaw:0, pitch:-0.1, ground:false, hp:20, food:20, apples:3, dead:false, hurtT:0, inv:0};
+const spawn = new THREE.Vector3();
+function topY(x,z){ let y=H-1; while(y>0 && !isSolid(get(x,y,z))) y--; return y; }
+function openSky(x,y,z){
+  for(let dx=-4;dx<=4;dx++) for(let dz=-4;dz<=4;dz++) if(topY(x+dx,z+dz)>y+1) return false;
+  return true;
+}
+function findSpawn(){
+  for(let r=0;r<40;r++) for(let k=0;k<24;k++){
+    const x = Math.floor(W/2 + Math.cos(k/24*Math.PI*2)*r), z = Math.floor(D/2 + Math.sin(k/24*Math.PI*2)*r), y = topY(x,z);
+    if((get(x,y,z)===GRASS||get(x,y,z)===SAND) && get(x,y+1,z)===AIR && get(x,y+2,z)===AIR && openSky(x,y,z)) return spawn.set(x+0.5,y+1.01,z+0.5);
+  }
+  return spawn.set(W/2, H-4, D/2);
+}
+function collides(p, hw, h){
+  if(p.x-hw<0 || p.z-hw<0 || p.x+hw>W || p.z+hw>D) return true;
+  for(let x=Math.floor(p.x-hw); x<=Math.floor(p.x+hw); x++)
+  for(let y=Math.floor(p.y); y<=Math.floor(p.y+h); y++)
+  for(let z=Math.floor(p.z-hw); z<=Math.floor(p.z+hw); z++)
+    if(isSolid(get(x,y,z))) return true;
+  return false;
+}
+/* Di chuyển theo từng trục, trả về true nếu bị chặn ngang */
+function moveBody(e, dt, hw, h){
+  let blocked = false;
+  e.ground = false;
+  const steps = Math.max(1, Math.ceil(e.vel.length()*dt/0.3));
+  for(let s=0;s<steps;s++) for(const a of ['x','z','y']){
+    const d = e.vel[a]*dt/steps;
+    if(!d) continue;
+    e.pos[a] += d;
+    if(collides(e.pos,hw,h)){
+      e.pos[a] -= d;
+      if(a==='y'){ if(d<0) e.ground = true; e.vel.y = 0; } else blocked = true;
+    }
+  }
+  return blocked;
+}
+const inWater = (p,dy) => get(Math.floor(p.x), Math.floor(p.y+dy), Math.floor(p.z))===WATER;
+
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.style.opacity=1; clearTimeout(t._h); t._h=setTimeout(()=>t.style.opacity=0, 1800); }
+function damage(n, why){
+  if(player.dead) return;
+  player.hp = Math.max(0, player.hp-n); player.hurtT = 1;
+  if(player.hp<=0){ player.dead = true; $('why').textContent = why; $('dead').style.display='flex'; document.exitPointerLock?.(); }
+  updateHUD();
+}
+function respawn(){
+  Object.assign(player, {hp:20, food:20, dead:false});
+  player.pos.copy(spawn);
+  while(collides(player.pos,0.3,1.7) && player.pos.y<H) player.pos.y++;
+  player.vel.set(0,0,0);
+  monsters.splice(0).forEach(m=>scene.remove(m.mesh));
+  $('dead').style.display='none'; updateHUD();
+}
+
+/* ========== Hotbar ========== */
+const SLOTS = [{id:GRASS,n:10,name:'Đất cỏ'},{id:STONE,n:10,name:'Đá'},{id:SAND,n:10,name:'Cát'},{id:WOOD,n:10,name:'Gỗ'},{id:LEAVES,n:10,name:'Lá'}];
+let selected = 0;
+SLOTS.forEach((s,i)=>{
+  const el = document.createElement('div'); el.className='slot';
+  const cv = document.createElement('canvas'); cv.width=cv.height=16;
+  cv.getContext('2d').drawImage(atlas, TILE[s.id][1]*16,0,16,16, 0,0,16,16);
+  const count = document.createElement('span');
+  el.append(cv,count); $('hotbar').append(el); s.el=el; s.count=count;
+  el.addEventListener('pointerdown', e=>{ e.preventDefault(); select(i); });
+});
+function select(i){ selected=i; updateHUD(); toast(SLOTS[i].name); }
+function updateHUD(){
+  $('hp').firstElementChild.style.width = player.hp*5+'%';
+  $('food').firstElementChild.style.width = player.food*5+'%';
+  $('hp').lastElementChild.textContent = '❤️ Máu '+Math.ceil(player.hp)+'/20';
+  $('food').lastElementChild.textContent = '🍗 Đói '+Math.ceil(player.food)+'/20';
+  SLOTS.forEach((s,i)=>{ s.el.classList.toggle('on', i===selected); s.count.textContent=s.n; });
+  $('apples').textContent = player.apples;
+}
+function eat(){
+  if(player.apples<=0) return toast('Hết táo! Đập lá cây để kiếm thêm');
+  if(player.food>=20) return toast('Bạn đang no');
+  player.apples--; player.food = Math.min(20, player.food+5); updateHUD(); toast('Ngon quá! +5');
+}
+
+/* ========== Raycasting trên lưới voxel (DDA) ========== */
+const lookDir = new THREE.Vector3();
+function raycast(maxDist=6){
+  const o = camera.position; camera.getWorldDirection(lookDir);
+  const p=[Math.floor(o.x),Math.floor(o.y),Math.floor(o.z)], od=[o.x,o.y,o.z], dr=[lookDir.x,lookDir.y,lookDir.z];
+  const step=dr.map(Math.sign), delta=dr.map(v=>Math.abs(1/v));
+  const next=dr.map((v,i)=> v===0 ? Infinity : (v>0 ? p[i]+1-od[i] : od[i]-p[i])*delta[i]);
+  let prev=null, t=0;
+  while(t<=maxDist){
+    if(isSolid(get(...p))) return {block:p.slice(), prev, t};
+    prev=p.slice();
+    const a = next[0]<next[1] ? (next[0]<next[2]?0:2) : (next[1]<next[2]?1:2);
+    t = next[a]; next[a]+=delta[a]; p[a]+=step[a];
+  }
+  return null;
+}
+const highlight = new THREE.LineSegments(new THREE.EdgesGeometry(new THREE.BoxGeometry(1.005,1.005,1.005)), new THREE.LineBasicMaterial({color:0x000000, transparent:true, opacity:0.6}));
+highlight.visible=false; scene.add(highlight);
+
+/* ========== Quái vật khối ========== */
+const monsters = [];
+const boxGeo = new THREE.BoxGeometry(1,1,1);
+const skin = new THREE.MeshLambertMaterial({color:0x4f8f4a}), shirt = new THREE.MeshLambertMaterial({color:0x2c6d82}), pants = new THREE.MeshLambertMaterial({color:0x3a3470});
+const eyeMat = new THREE.MeshBasicMaterial({color:0xff2b1a});
+function part(parent, mat, w,h,d, x,y,z){ const m=new THREE.Mesh(boxGeo,mat); m.scale.set(w,h,d); m.position.set(x,y,z); m.castShadow=true; parent.add(m); return m; }
+function limb(parent, mat, w,len,d, x,y,z){ const g=new THREE.Group(); g.position.set(x,y,z); part(g,mat,w,len,d,0,-len/2,0); parent.add(g); return g; }
+function makeMonster(x,y,z){
+  const g = new THREE.Group();
+  part(g,shirt,0.55,0.7,0.3, 0,1.05,0);
+  part(g,skin,0.48,0.48,0.48, 0,1.65,0);
+  part(g,eyeMat,0.1,0.07,0.02, -0.11,1.68,0.25);
+  part(g,eyeMat,0.1,0.07,0.02, 0.11,1.68,0.25);
+  const legs=[limb(g,pants,0.24,0.7,0.26,-0.14,0.7,0), limb(g,pants,0.24,0.7,0.26,0.14,0.7,0)];
+  const arms=[limb(g,skin,0.18,0.65,0.2,-0.38,1.35,0), limb(g,skin,0.18,0.65,0.2,0.38,1.35,0)];
+  arms.forEach(a=>a.rotation.x=-1.45);
+  scene.add(g);
+  const m = {mesh:g, legs, pos:new THREE.Vector3(x,y,z), vel:new THREE.Vector3(), knock:new THREE.Vector3(), hp:3, cd:1, walk:0, ground:false};
+  g.position.copy(m.pos); monsters.push(m); return m;
+}
+let spawnT = 3;
+function updateMonsters(dt){
+  const night = U.uSun.value.y < -0.06;
+  spawnT -= dt;
+  if(night && spawnT<=0 && monsters.length<4){
+    spawnT = 7;
+    for(let k=0;k<20;k++){
+      const a=Math.random()*Math.PI*2, r=12+Math.random()*14;
+      const x=Math.floor(player.pos.x+Math.cos(a)*r), z=Math.floor(player.pos.z+Math.sin(a)*r);
+      if(x<1||z<1||x>=W-1||z>=D-1) continue;
+      const y=topY(x,z);
+      if(y<SEA || get(x,y,z)===LEAVES || get(x,y+1,z)!==AIR || get(x,y+2,z)!==AIR) continue;
+      makeMonster(x+0.5,y+1.01,z+0.5);
+      if(monsters.length===1) toast('🌙 Quái vật đang đến!');
+      break;
+    }
+  }
+  for(let i=monsters.length-1;i>=0;i--){
+    const m=monsters[i];
+    const dx=player.pos.x-m.pos.x, dz=player.pos.z-m.pos.z, dist=Math.hypot(dx,dz)||1;
+    if(!night && U.uSun.value.y>0.08) m.hp -= dt*1.5;          // cháy dưới nắng
+    if(m.hp<=0 || dist>45 || m.pos.y<0){ scene.remove(m.mesh); monsters.splice(i,1); continue; }
+    const speed = dist>1.0 ? 2.1 : 0;
+    m.vel.x = dx/dist*speed + m.knock.x; m.vel.z = dz/dist*speed + m.knock.z;
+    m.knock.multiplyScalar(Math.pow(0.02,dt));
+    if(inWater(m.pos,0.6)) m.vel.y = 2; else m.vel.y = Math.max(-30, m.vel.y-24*dt);
+    if(moveBody(m, dt, 0.28, 1.8) && (m.ground || inWater(m.pos,0.2))) m.vel.y = 8;
+    m.walk += dt*speed*3;
+    m.legs[0].rotation.x = Math.sin(m.walk)*0.7; m.legs[1].rotation.x = -m.legs[0].rotation.x;
+    m.mesh.position.copy(m.pos); m.mesh.rotation.y = Math.atan2(dx,dz);
+    m.cd -= dt;
+    if(dist<1.25 && Math.abs(player.pos.y-m.pos.y)<1.6 && m.cd<=0 && player.inv<=0){
+      m.cd=1.6; player.inv=1.2; damage(2,'Bạn bị quái vật tấn công.');
+      player.vel.y = 4;
+    }
+  }
+}
+const ray = new THREE.Ray(), mBox = new THREE.Box3(), hitPt = new THREE.Vector3();
+function targetMonster(limit){
+  camera.getWorldDirection(lookDir); ray.set(camera.position, lookDir);
+  let best=null, bd=Math.min(limit,4);
+  for(const m of monsters){
+    mBox.min.set(m.pos.x-0.45, m.pos.y, m.pos.z-0.45); mBox.max.set(m.pos.x+0.45, m.pos.y+1.9, m.pos.z+0.45);
+    if(ray.intersectBox(mBox,hitPt)){ const d=hitPt.distanceTo(camera.position); if(d<bd){ bd=d; best=m; } }
+  }
+  return best;
+}
+
+/* ========== Đập / đặt khối ========== */
+const HARD = {[GRASS]:0.4,[DIRT]:0.4,[STONE]:0.8,[SAND]:0.35,[WOOD]:0.65,[LEAVES]:0.2};
+let breaking=false, breakT=0, breakKey='', attackCd=0;
+function updateBreaking(dt, hit){
+  attackCd -= dt;
+  let progress = 0;
+  if(breaking){
+    const m = targetMonster(hit?hit.t:4);
+    if(m){
+      if(attackCd<=0){
+        attackCd=0.4; m.hp--;
+        const d = m.pos.clone().sub(player.pos).setY(0).normalize();
+        m.knock.copy(d).multiplyScalar(9); m.vel.y=4;
+        if(m.hp<=0) toast('Đã hạ quái vật!');
+      }
+    } else if(hit && get(...hit.block)!==BEDROCK){
+      const key = hit.block.join(), id = get(...hit.block);
+      if(key!==breakKey){ breakKey=key; breakT=0; }
+      breakT += dt; progress = breakT/HARD[id];
+      if(progress>=1){
+        editBlock(...hit.block, AIR);
+        const [x,y,z] = hit.block;
+        // nước tràn vào chỗ trống
+        if(y<=SEA && [[1,0,0],[-1,0,0],[0,0,1],[0,0,-1],[0,1,0]].some(d=>get(x+d[0],y+d[1],z+d[2])===WATER)) editBlock(x,y,z,WATER);
+        const slot = SLOTS.find(s=>s.id===(id===DIRT?GRASS:id));
+        if(slot) slot.n++;
+        if(id===LEAVES && Math.random()<0.25){ player.apples++; toast('🍎 +1 táo'); }
+        player.food = Math.max(0, player.food-0.05);
+        breakT=0; breakKey=''; progress=0; updateHUD();
+      }
+    } else breakKey='';
+  } else { breakKey=''; breakT=0; }
+  $('prog').style.display = progress>0 ? 'block':'none';
+  $('prog').firstElementChild.style.width = Math.min(100,progress*100)+'%';
+}
+function place(){
+  const slot = SLOTS[selected], hit = raycast();
+  if(!hit || !hit.prev) return;
+  if(slot.n<=0) return toast('Hết '+slot.name);
+  const [x,y,z]=hit.prev;
+  if(!inside(x,y,z) || isSolid(get(x,y,z))) return;
+  const overlaps = (p,hw,h) => x+1>p.x-hw && x<p.x+hw && z+1>p.z-hw && z<p.z+hw && y+1>p.y && y<p.y+h;
+  if(overlaps(player.pos,0.3,1.7) || monsters.some(m=>overlaps(m.pos,0.28,1.8))) return;
+  editBlock(x,y,z,slot.id); slot.n--; updateHUD();
+}
+
+/* ========== Điều khiển ========== */
+const input = {x:0, y:0, jump:false}, keys = {};
+let started = false;
+function holdButton(id, down, up){
+  const el=$(id);
+  el.addEventListener('pointerdown', e=>{ e.preventDefault(); el.setPointerCapture(e.pointerId); el.classList.add('on'); down(); });
+  for(const ev of ['pointerup','pointercancel','lostpointercapture']) el.addEventListener(ev, ()=>{ el.classList.remove('on'); up&&up(); });
+}
+holdButton('bJump', ()=>input.jump=true, ()=>input.jump=false);
+holdButton('bBreak', ()=>breaking=true, ()=>breaking=false);
+holdButton('bPlace', place);
+holdButton('bEat', eat);
+const look = $('look'), joy = $('joy'), knob = $('knob');
+let joyId=null, joyX=0, joyY=0, lookId=null, lx=0, ly=0;
+function rotate(dx,dy,k){ player.yaw -= dx*k; player.pitch = Math.max(-1.5, Math.min(1.5, player.pitch - dy*k)); }
+function resetJoy(){ joyId=null; input.x=input.y=0; knob.style.transform=''; joy.style.left=joy.style.top=joy.style.bottom=''; }
+look.addEventListener('pointerdown', e=>{
+  e.preventDefault();
+  if(e.pointerType==='mouse'){
+    if(!document.pointerLockElement){ look.requestPointerLock?.(); return; }
+    if(e.button===0) breaking=true; if(e.button===2) place(); return;
+  }
+  look.setPointerCapture(e.pointerId);
+  if(e.clientX < innerWidth*0.45 && joyId===null){
+    joyId=e.pointerId; joyX=e.clientX; joyY=e.clientY;
+    joy.style.left=(joyX-60)+'px'; joy.style.top=(joyY-60)+'px'; joy.style.bottom='auto';
+  } else if(lookId===null){ lookId=e.pointerId; lx=e.clientX; ly=e.clientY; }
+});
+look.addEventListener('pointermove', e=>{
+  if(e.pointerId===joyId){
+    let dx=e.clientX-joyX, dy=e.clientY-joyY; const l=Math.hypot(dx,dy), max=46;
+    if(l>max){ dx*=max/l; dy*=max/l; }
+    input.x=dx/max; input.y=dy/max; knob.style.transform=`translate(${dx}px,${dy}px)`;
+  } else if(e.pointerId===lookId){ rotate(e.clientX-lx, e.clientY-ly, 0.0065); lx=e.clientX; ly=e.clientY; }
+});
+for(const ev of ['pointerup','pointercancel']) look.addEventListener(ev, e=>{
+  if(e.pointerType==='mouse'){ breaking=false; return; }
+  if(e.pointerId===joyId) resetJoy();
+  if(e.pointerId===lookId) lookId=null;
+});
+addEventListener('mousemove', e=>{ if(document.pointerLockElement) rotate(e.movementX, e.movementY, 0.0024); });
+addEventListener('mouseup', ()=>{ if(!touch) breaking=false; });
+addEventListener('keydown', e=>{ keys[e.code]=true; if(e.code==='KeyE') eat(); const n=+e.key; if(n>=1&&n<=5) select(n-1); if(e.code==='Space') e.preventDefault(); });
+addEventListener('keyup', e=>keys[e.code]=false);
+addEventListener('blur', ()=>{ for(const k in keys) keys[k]=false; breaking=input.jump=false; resetJoy(); lookId=null; });
+addEventListener('contextmenu', e=>e.preventDefault());
+$('skip').addEventListener('click', ()=>{ dayTime=(Math.floor(dayTime*8+0.01)+1)/8%1; });
+$('play').addEventListener('click', async ()=>{
+  started=true; $('start').style.display='none';
+  if(touch){ try{ await document.documentElement.requestFullscreen(); await screen.orientation.lock('landscape'); }catch(_){} }
+});
+$('respawn').addEventListener('click', respawn);
+
+/* ========== Vòng lặp ========== */
+function updatePlayer(dt){
+  let mx = input.x + (keys.KeyD?1:0) - (keys.KeyA?1:0);
+  let mz = input.y + (keys.KeyS?1:0) - (keys.KeyW?1:0);
+  const len = Math.hypot(mx,mz); if(len>1){ mx/=len; mz/=len; }
+  const water = inWater(player.pos,0.4), jump = input.jump || keys.Space;
+  const speed = water ? 2.6 : (player.food>0 ? 4.6 : 3);
+  const s=Math.sin(player.yaw), c=Math.cos(player.yaw);
+  player.vel.x = (mx*c + mz*s)*speed;
+  player.vel.z = (mz*c - mx*s)*speed;
+  if(water){ player.vel.y += ((jump?4:-2) - player.vel.y)*Math.min(1,dt*6); }
+  else player.vel.y = Math.max(-30, player.vel.y - 24*dt);
+  if(jump && player.ground){ player.vel.y = 8.2; player.food = Math.max(0, player.food-0.04); }
+  const fallSpeed = -player.vel.y, wasGround = player.ground;
+  const blocked = moveBody(player, dt, 0.3, 1.7);
+  if(!wasGround && player.ground && fallSpeed>13 && !inWater(player.pos,0.1)) damage(Math.round((fallSpeed-11)*0.8), 'Bạn ngã từ trên cao.');
+  if(blocked && len>0.3){
+    // tự nhảy lên bậc cao 1 khối; dưới nước thì leo lên bờ
+    if(water) player.vel.y = 6;
+    else if(player.ground && !collides({x:player.pos.x+player.vel.x*0.12, y:player.pos.y+1.05, z:player.pos.z+player.vel.z*0.12},0.3,1.7)) player.vel.y = 8.2;
+  }
+  player.food = Math.max(0, player.food - dt*(len>0.1?0.055:0.022));
+  if(player.food<=0){ player.hurtAcc=(player.hurtAcc||0)+dt; if(player.hurtAcc>2){ player.hurtAcc=0; damage(1,'Bạn chết đói.'); } }
+  else if(player.food>=16 && player.hp<20 && !player.dead){ player.hp=Math.min(20,player.hp+dt*0.6); }
+}
+function updateCamera(){
+  camera.position.set(player.pos.x, player.pos.y+1.55, player.pos.z);
+  camera.rotation.set(player.pitch, player.yaw, 0);
+  sky.position.copy(camera.position);
+}
+const rotateOverlay = $('rotate');
+let last=performance.now(), frame=0, fpsT=0, fpsN=0, hudT=0;
+function step(dt){
+  uTime.value += dt;
+  const paused = !started || player.dead || getComputedStyle(rotateOverlay).display!=='none';
+  if(!paused){
+    dayTime = (dayTime + dt/DAY_LENGTH)%1;
+    updatePlayer(dt);
+    updateMonsters(dt);
+  }
+  updateCamera(); updateSky();
+  const hit = raycast();
+  highlight.visible = !!hit;
+  if(hit) highlight.position.set(hit.block[0]+0.5, hit.block[1]+0.5, hit.block[2]+0.5);
+  updateBreaking(paused?0:dt, hit);
+  player.hurtT = Math.max(0, player.hurtT-dt*2);
+  player.inv = Math.max(0, player.inv-(paused?0:dt));
+  $('hurt').style.opacity = player.hurtT;
+  const c = camera.position;
+  $('water').style.display = get(Math.floor(c.x),Math.floor(c.y),Math.floor(c.z))===WATER && c.y < Math.floor(c.y)+0.9 ? 'block' : 'none';
+}
+function loop(now){
+  requestAnimationFrame(loop);
+  const raw = (now-last)/1000, dt=Math.min(0.05,raw); last=now;
+  step(dt);
+  if(frame++%2===0) placeShadow();
+  renderer.render(scene,camera);
+  hudT+=dt; fpsT+=raw; fpsN++;
+  if(hudT>0.25){
+    hudT=0; updateHUD();
+    const h=Math.floor((dayTime*24+6)%24), m=Math.floor((dayTime*24*60)%60);
+    $('clock').textContent = (U.uSun.value.y>0?'☀️ ':'🌙 ')+String(h).padStart(2,'0')+':'+String(m).padStart(2,'0');
+  }
+  if(fpsT>2){
+    const fps=fpsN/fpsT; $('fps').textContent=Math.round(fps)+' FPS'; fpsT=0; fpsN=0;
+    // tự giảm độ phân giải nếu máy yếu
+    const max=Math.min(devicePixelRatio||1,1.5);
+    const next = fps<48 ? Math.max(0.8,pixelRatio-0.2) : fps>57 ? Math.min(max,pixelRatio+0.1) : pixelRatio;
+    if(next!==pixelRatio){ pixelRatio=next; renderer.setPixelRatio(next); resize(); }
+  }
+}
+
+generate();
+for(let cx=0;cx<W/CS;cx++) for(let cz=0;cz<D/CS;cz++) buildChunk(cx,cz);
+findSpawn(); player.pos.copy(spawn); player.yaw = 0.8;
+updateHUD(); updateSky(); updateCamera(); placeShadow();
+requestAnimationFrame(loop);
+
+window.__game = {player, monsters, world:{get,set,topY}, SLOTS, renderer, raycast, makeMonster, place, eat,
+  setTime:t=>dayTime=t, setBreaking:v=>breaking=v, step};
+</script>
+</body>
+</html>
